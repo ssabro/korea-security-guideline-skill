@@ -185,6 +185,8 @@ korean-skills `style-guide`에서 구조를 가져와 공문서 관례로 내용
 
 lint 결과를 근거로 쓰는 방법과 lint의 한계(앵커 링크, 2글자 도메인 ID)는 [SKILL.md 11절](skills/korean-guideline-review/SKILL.md)에 있습니다.
 
+수정 방향은 [검토 사례집](skills/korean-guideline-review/references/review-examples.md)의 예시 734개에 맞춥니다. 구어체, 비유, 전문용어, 요구사항, 검증 표현을 유형별로 모았고, **하면 안 되는 수정**(금지를 권고로 낮추는 것 등)과 **고치지 않아도 되는 표현**도 따로 모았습니다.
+
 ### `grammar-checker` · `humanizer`
 
 맞춤법·띄어쓰기·구두점 교정과 AI 문체 완화입니다. **수정 없이 복사했습니다.** 자세한 내용은 [grammar-checker/ORIGIN.md](skills/grammar-checker/ORIGIN.md), [humanizer/ORIGIN.md](skills/humanizer/ORIGIN.md)를 보세요.
