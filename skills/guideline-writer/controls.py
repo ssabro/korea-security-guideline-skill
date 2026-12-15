@@ -42,6 +42,8 @@ ATTRS = [  # (JSON 키, 명세의 속성 이름)
     ("owner", "이행 책임 주체"), ("impl", "구현 방법"), ("verify", "검증 방법"),
     ("criteria", "판정 기준"), ("evidence", "증빙자료"), ("exception", "예외·대안"),
 ]
+KINDS = ["문서 확인", "설정값 확인", "동작 시험", "절차 확인"]  # 검증 방법 4유형, 표시 순서
+RX_KIND = re.compile(r"(문서 확인|설정값 확인|동작 시험|절차 확인)\s*:")
 RX_ID = re.compile(r"^([A-Z][A-Z0-9]{1,7})-([A-Z]{2})-(M?\d{1,3})(?:\((\d{1,2})\))?$")
 # 표지 사이는 비어 있을 수 있고, 다른 표지를 넘어가면 안 된다. 처음에는
 # `\n.*?\n` 으로 썼다가 빈 표지에서 다음 표지의 닫는 줄까지 건너뛰어 사이의
@@ -50,6 +52,27 @@ RX_BLOCK = re.compile(
     r"(<!-- controls:(\w+)(?: ([^>]*?))? -->)\n"
     r"((?:(?!<!-- controls:|<!-- /controls -->).)*?)"
     r"(<!-- /controls -->)", re.S)
+
+
+def kinds_of(text: str) -> list[str]:
+    """검증 방법 문장에 나오는 유형, 표시 순서대로."""
+    found = set(RX_KIND.findall(text))
+    return [k for k in KINDS if k in found]
+
+
+def stage_how(c: dict, st: dict) -> list[str]:
+    """단계에서 수행하는 확인 방법. 적지 않았으면 검증 방법 전체."""
+    if st.get("how"):
+        return [k for k in KINDS if k in st["how"]]
+    return kinds_of(c.get("verify", ""))
+
+
+def exceptions_of(c: dict, data: dict) -> list[dict]:
+    """예외·대안 목록. `"@이름"` 은 최상위 shared_exceptions 를 가리킨다."""
+    out = []
+    for e in c.get("exceptions", []):
+        out.append(data.get("shared_exceptions", {}).get(e[1:], {}) if isinstance(e, str) else e)
+    return out
 
 
 def check(data: dict) -> list[str]:
@@ -75,8 +98,32 @@ def check(data: dict) -> list[str]:
             elif not set(c["grades"]) <= set(by_id[parent]["grades"]):
                 errs.append(f"{cid}: 모항목보다 넓은 등급")
         for key, name in ATTRS:
+            if key == "exception":
+                continue
             if not str(c.get(key, "")).strip():
                 errs.append(f"{cid}: '{name}' 비어 있음")
+        vk = kinds_of(c.get("verify", ""))
+        if c.get("verify") and not vk:
+            errs.append(f"{cid}: 검증 방법이 {'·'.join(KINDS)} 가운데 무엇인지 표시되지 않았다")
+        # 예외·대안 — 조건 / 대안 / 대안 검증. 대안 충족은 '대안의 검증 통과'를
+        # 요구하므로 대안 검증이 없는 대안은 판정할 수 없다(예제 0.4판 검토 R-02).
+        if "exception" in c and c["exception"] != "없음":
+            errs.append(f"{cid}: 예외·대안을 자유 문장으로 적었다 — exceptions 의 "
+                        "condition / alternative / verify 로 나눠 적는다")
+        for e in c.get("exceptions", []):
+            if isinstance(e, str) and e[1:] not in data.get("shared_exceptions", {}):
+                errs.append(f"{cid}: 정의되지 않은 공유 예외 '{e}'")
+        for i, e in enumerate(exceptions_of(c, data), 1):
+            for k, name in (("condition", "조건"), ("alternative", "대안"), ("verify", "대안 검증")):
+                if not str(e.get(k, "")).strip():
+                    errs.append(f"{cid}: 예외 {i}의 '{name}' 비어 있음")
+            # 대안 검증이 이 통제의 특정 검증 유형을 가리키는데 그 유형이 없으면
+            # 따라 할 수 없다(예제 0.4판 검토 R-01 — 동작 시험 없는 통제 6개에
+            # '이 통제의 동작 시험을 같은 방법으로' 를 붙였다).
+            for k in KINDS:
+                if f"이 통제의 {k}" in e.get("verify", "") and k not in vk:
+                    errs.append(f"{cid}: 예외 {i}의 대안 검증이 '이 통제의 {k}'을 가리키는데 "
+                                f"검증 방법에 {k}이 없다")
         if c.get("type") not in TYPES:
             errs.append(f"{cid}: 통제 유형 '{c.get('type')}'")
         v = c.get("verify", "")
@@ -86,20 +133,44 @@ def check(data: dict) -> list[str]:
             errs.append(f"{cid}: 차단 통제인데 양성 대조가 없다")
         if not c.get("stages"):
             errs.append(f"{cid}: 어느 단계에도 배정되지 않았다")
+        covered: set[str] = set()
         for st in c.get("stages", []):
             if st.get("stage") not in stages:
                 errs.append(f"{cid}: 정의되지 않은 단계 '{st.get('stage')}'")
+            how = stage_how(c, st)
+            extra = [k for k in how if k not in vk]
+            if extra:
+                errs.append(f"{cid}: '{st.get('stage')}' 단계에서 {'·'.join(extra)}을 한다고 "
+                            "적었는데 검증 방법에 없다")
+            covered |= set(how)
+        # 검증 방법의 모든 유형이 어느 단계엔가 배정되어야 한다. 예제 0.4판은
+        # 차단 통제의 동작 시험이 어느 단계에도 없었다(검토 R-03).
+        left = [k for k in vk if k not in covered]
+        if c.get("stages") and left:
+            errs.append(f"{cid}: 검증 방법의 {'·'.join(left)}이 어느 단계에도 배정되지 않았다")
         for dep in c.get("depends_on", []):
             if dep not in by_id:
                 errs.append(f"{cid}: 의존 통제 {dep} 없음")
             elif not set(c["grades"]) <= set(by_id[dep]["grades"]):
                 errs.append(f"{cid}: 판정에 {dep} 가 필요한데 {dep} 의 등급이 더 좁다 "
                             f"({c['grades']} ⊄ {by_id[dep]['grades']})")
-        text = c.get("criteria", "") + c.get("exception", "")
+        text = c.get("criteria", "") + " ".join(
+            " ".join(e.values()) for e in exceptions_of(c, data))
         for w in ("대안 충족", "판정 보류", "해당 없음"):
             if w in text and w not in verdicts:
                 errs.append(f"{cid}: 정의되지 않은 판정 '{w}'")
     return errs
+
+
+def render_exceptions(c: dict, data: dict) -> str:
+    es = exceptions_of(c, data)
+    if not es:
+        return "없음"
+    strip = lambda t: t.strip().rstrip(".")
+    parts = [f"{'(' + str(i) + ') ' if len(es) > 1 else ''}조건: {strip(e['condition'])}. "
+             f"대안: {strip(e['alternative'])}. 대안 검증: {strip(e['verify'])}"
+             for i, e in enumerate(es, 1)]
+    return " ".join(parts)
 
 
 def grade_marks(g: str) -> str:
@@ -120,7 +191,7 @@ def render(kind: str, arg: str, data: dict) -> str:
         for c in cs:
             out += [f"### {c['id']} {c['name']}", "", "| 속성 | 내용 |", "|---|---|"]
             for key, name in ATTRS:
-                val = c[key]
+                val = render_exceptions(c, data) if key == "exception" else c[key]
                 if key == "grade_reason":
                     val = f"{GRADES[c['grades']]}. {val}"
                 out.append(f"| {name} | {val} |")
@@ -139,7 +210,8 @@ def render(kind: str, arg: str, data: dict) -> str:
         for c in cs:
             for st in c["stages"]:
                 if st["stage"] == arg:
-                    groups.setdefault((st["what"], st["how"], st["who"]), []).append(c["id"])
+                    how = ", ".join(stage_how(c, st))
+                    groups.setdefault((st["what"], how, st["who"]), []).append(c["id"])
         if not groups:
             raise SystemExit(f"단계 {arg} 에 배정된 통제가 없습니다")
         out = ["| 확인 내용 | 통제항목 | 확인 방법 | 확인 주체 |", "|---|---|---|---|"]
