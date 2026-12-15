@@ -1094,6 +1094,41 @@ def check_spec(doc: Doc) -> None:
                     f"({', '.join(miss[:SAMPLE_LIMIT])})",
                     "통제마다 목적·이행 주체·검증 방법·판정 기준·증빙·예외를 적습니다"
                     "(rules/03-control-ids.md). 명세가 없는 통제는 점검할 수 없습니다.")
+    # 명세 블록의 속성 행 — `| 속성 | 값 |`
+    attrs: dict[str, dict[str, str]] = {}
+    cur = None
+    for n, l in body_lines(doc):
+        m = RX_SPEC_HEAD.match(l)
+        if m:
+            cur = m.group(1)
+            attrs[cur] = {}
+            continue
+        if head_level(l):
+            cur = None
+        elif cur and TABLE_ROW.match(l):
+            c = cells_of(l)
+            if len(c) == 2:
+                attrs[cur][c[0]] = c[1]
+    tabular = {k: v for k, v in attrs.items() if len(v) >= 3}
+    if len(tabular) >= 3:
+        need = [a for a in SPEC_ATTRS if any(a in v for v in tabular.values())]
+        gaps = {k: [a for a in need if not v.get(a, "").strip()] for k, v in tabular.items()}
+        gaps = {k: v for k, v in gaps.items() if v}
+        if gaps:
+            shown = ", ".join(f"{k}({'·'.join(v)})" for k, v in list(gaps.items())[:SAMPLE_LIMIT])
+            doc.add_agg("SPEC-ATTR", "warn", [heads[k] for k in gaps],
+                        f"상세 명세에서 빠진 속성이 있습니다 — {len(gaps)}종 ({shown})",
+                        "다른 통제에는 있는 속성이 이 통제에는 없습니다. 가독성을 위해 본문으로 "
+                        "옮길 수는 있어도 생략하지는 않습니다(rules/03-control-ids.md).")
+        nopos = [k for k, v in tabular.items()
+                 if v.get("통제 유형") == "차단" and "양성 대조" not in v.get("검증 방법", "")]
+        if nopos:
+            doc.add_agg("SPEC-POSITIVE", "warn", [heads[k] for k in nopos],
+                        f"차단 통제의 검증 방법에 양성 대조가 없습니다 — {len(nopos)}종 "
+                        f"({', '.join(nopos[:SAMPLE_LIMIT])})",
+                        "거부를 확인하기 전에 허용되어야 할 동작이 성공하는지 먼저 보여야 "
+                        "거부가 통제 때문인지 시험 환경 때문인지 가릴 수 있습니다. 공통 조건에만 "
+                        "적어 두면 명세마다 빠집니다 — 예제 원고에서 11개가 빠졌습니다.")
     text = "\n".join(l for _, l in body_lines(doc))
     lacking = [w for w in ("미충족", "대안 충족", "보류") if w not in text]
     if lacking:
@@ -1102,6 +1137,39 @@ def check_spec(doc: Doc) -> None:
                     "충족·미충족·대안 충족·판정 보류(·해당 없음)를 한 곳에서 정의하고, "
                     "통제마다 그 정의를 따르세요. 대안을 승인한 통제를 어떻게 판정할지가 "
                     "곳마다 달라지기 쉽습니다.")
+
+
+SPEC_ATTRS = ["통제 유형", "통제 목적", "적용 등급·근거", "이행 책임 주체", "구현 방법",
+              "검증 방법", "판정 기준", "증빙자료", "예외·대안"]
+VERDICTS = ["충족", "미충족", "대안 충족", "판정 보류", "해당 없음"]
+RX_VERDICT_LIST = re.compile(
+    r"(?<![가-힣])(?:대안 충족|판정 보류|해당 없음|미충족|충족)"
+    r"(?:\s*[·,]\s*(?:대안 충족|판정 보류|해당 없음|미충족|충족)){2,}")
+
+
+def check_verdict_terms(doc: Doc) -> None:
+    """판정 결과를 정의해 놓고 다른 곳에서 일부만 나열한 곳.
+
+    예제 원고는 판정 결과를 다섯 가지로 정의하고, 점검표 안내문에는
+    '충족·미충족·해당 없음' 셋만 적었다. 점검표의 몇 문항은 정의상 '대안
+    충족'·'판정 보류'가 나오는 문항이었다. 생성기의 안내 문구가 옛날 것으로
+    남아 있었다.
+    """
+    text = "\n".join(l for _, l in body_lines(doc))
+    defined = [v for v in VERDICTS if re.search(rf"^\|\s*{v}\s*\|", text, re.M)]
+    if len(defined) < 4:
+        return
+    bad = []
+    for n, l in body_lines(doc):
+        for m in RX_VERDICT_LIST.finditer(l):
+            got = set(re.split(r"\s*[·,]\s*", m.group(0)))
+            if set(defined) - got:
+                bad.append(n)
+    if bad:
+        doc.add_agg("VERDICT-TERM", "warn", bad,
+                    f"정의한 판정 결과 {len(defined)}가지 가운데 일부만 나열했습니다",
+                    f"정의: {'·'.join(defined)}. 점검표 결과 칸이나 안내문이 정의보다 좁으면 "
+                    "점검자가 대안 충족·판정 보류를 적을 수 없습니다.")
 
 
 RX_STAGE_HEAD = re.compile(r"^#\s+.*단계별")
@@ -1796,6 +1864,7 @@ CHECKS = {
     "CHECKLIST-ECHO": check_checklist_echo,
     "SPEC-MISS": check_spec,
     "STAGE-MISS": check_stage,
+    "VERDICT-TERM": check_verdict_terms,
 }
 
 # 한 검사가 여러 코드를 낼 수 있으므로 --only 용 별칭을 둔다
@@ -1822,6 +1891,8 @@ ALIAS = {
     "CHECKLIST-EXTRA": "CHECKLIST",
     "CHECKLIST-MISS": "CHECKLIST",
     "VERDICT-UNDEFINED": "SPEC-MISS",
+    "SPEC-ATTR": "SPEC-MISS",
+    "SPEC-POSITIVE": "SPEC-MISS",
 }
 
 

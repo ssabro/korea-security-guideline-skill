@@ -175,6 +175,14 @@ python skills/guideline-writer/unwrap.py 원고.md
 
 - **체크리스트는 본문 대책과 1:1로 대응**해야 합니다. 본문에 없는 문항이 들어가면 안 됩니다.
 - **상세 명세의 검증 방법은 3장의 공격자 자리에서 설계하세요.** 차단 통제 표시와 동작 시험, 공격자의 위치·권한·방향, 양성 대조, 물리 시험의 안전 조치, 공급자 제시 임계값의 기관 승인, 판정 결과(충족·미충족·대안 충족·판정 보류·해당 없음)의 단일 정의 — `rules/03-control-ids.md`. 예제 원고의 2차 독립 검토에서 High 9건 가운데 6건이 여기서 나왔습니다.
+- **통제 데이터를 한 곳에 두고 생성하세요.** 통제가 20개를 넘으면 `controls.py`를 씁니다. 본문 표·상세 명세·점검표·단계별 표·개수 문장을 JSON 한 벌에서 만들고, 쓰기 전에 등급 연속성·강화 항목·속성 누락·차단 통제의 양성 대조·단계 배정·통제 간 등급 의존·판정 용어를 검증합니다. 검증에 실패하면 원고를 쓰지 않습니다.
+
+```bash
+python skills/guideline-writer/controls.py controls.json 원고.md --check
+python skills/guideline-writer/controls.py controls.json 원고.md
+```
+
+  원고에는 `<!-- controls:table NC -->` 같은 표지만 둡니다. 형식은 [`references/controls-schema.md`](references/controls-schema.md). **문서 수준의 규칙(판정 정의, 시험 공통 조건)을 더하거나 고칠 때는 그 규칙을 가리키는 모든 곳을 찾아 함께 고치세요** — 예제 원고의 2차 독립 검토에서 High 절반이 고친 규칙을 원고 다른 곳이 따르지 않은 것이었습니다.
 - **점검 문항은 상세 명세의 검증 방법과 판정 기준에서 만드세요.** 보안통제설명을 의문문으로 바꾼 것(`~한다.` → `~하는가?`)은 점검자가 무엇을 보고 판정할지 알려 주지 않습니다. 문항마다 확인 방법(설정값 확인·동작 시험·문서 확인·절차 확인)과 충족으로 볼 결과를 적습니다. `guideline-lint`의 `CHECKLIST-ECHO`가 의문문 변환을 잡습니다.
 - 조달·검수에 쓰는 문서이면 `단계별 보안관리` 장과 `제안요청서 반영 문구` 부록을 둘 수 있습니다. 단계별 장은 통제를 다시 쓰지 않고 단계마다 확인할 통제 ID만 가리킵니다(`rules/01-structure.md`).
 - **부록은 본문에서 생성하세요.** 통제항목을 하나 더하면 체크리스트, 대응표, 본문의 등급별 요구 항목 수가 함께 밀립니다. 손으로 맞추면 반드시 어긋나므로, 본문 표를 읽어 부록을 다시 만드는 방식이 안전합니다. `guideline-lint`의 `CHECKLIST-EXTRA`·`CHECKLIST-MISS`·`GRADE-COUNT`가 어긋남을 잡습니다.
@@ -304,4 +312,6 @@ python skills/guideline-lint/refcheck.py 원고.md --online --ledger 원고-출�
 | [`references/skeletons.md`](references/skeletons.md) | 장르별 골격 템플릿 |
 | [`references/domains.md`](references/domains.md) | 재사용할 도메인 코드 27개 |
 | [`references/verification-log.md`](references/verification-log.md) | 법령 인용 검증 대장 양식 |
+| [`references/controls-schema.md`](references/controls-schema.md) | `controls.py`가 읽는 통제 데이터 형식 |
+| [`controls.py`](controls.py) | 통제 데이터 한 벌에서 표·명세·점검표·단계표 생성과 검증 |
 | [`unwrap.py`](unwrap.py) | 강제 줄바꿈 제거 — 한 문단을 한 줄로 |
