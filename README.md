@@ -114,7 +114,7 @@ python skills/guideline-lint/lint.py 원고.md --genre control --quiet
 
 **검사는 줄 단위로 합니다.** 원고는 한 문단을 한 줄로 쓰세요 — 폭에 맞춰 감아 두면 주기나 용어가 다른 줄에 떨어져 잘못 지적됩니다. 줄바꿈이 들어간 원고는 `python skills/guideline-writer/unwrap.py 원고.md`로 펼칩니다.
 
-표준 라이브러리만 씁니다. 기계적으로 판정할 수 있는 48개 항목을 검사합니다.
+표준 라이브러리만 씁니다. 기계적으로 판정할 수 있는 52개 항목을 검사합니다.
 
 | 등급 | 항목 |
 |---|---|
@@ -123,6 +123,14 @@ python skills/guideline-lint/lint.py 원고.md --genre control --quiet
 | 참고 | 제목 깊이, 제목 번호 중복·건너뜀, 용어 혼용, 풀네임 없는 약어, 그림 없는 문서, 가운뎃점 뒤 공백, 통제항목 번호 순서 |
 
 같은 성격의 지적은 하나로 묶어 횟수와 예시 줄번호만 보여줍니다. 측정에 쓴 가이드라인 20종에 돌려 보면 문서당 오류 0~2건, 경고 0~5건이 나옵니다.
+
+**참고 자료가 실재하는지**는 `refcheck.py`가 봅니다. AI로 쓴 초안에 섞이는, 그럴듯하지만 없는 자료를 잡기 위한 것입니다.
+
+```bash
+python skills/guideline-lint/refcheck.py 원고.md --online --ledger 원고-출처대장.md
+```
+
+DOI·arXiv·RFC·CVE·URL을 발행처에 조회해 없는 자료, 제목이 다른 자료, 대체된 RFC를 찾고, 사람이 원문을 대조할 대장을 만듭니다. **자료가 있다는 것만 확인하므로** 인용한 내용이 그 안에 있는지는 사람이 봅니다. 자세한 것은 [guideline-lint/SKILL.md](skills/guideline-lint/SKILL.md#참고-자료가-실재하는지--refcheckpy).
 
 ### `guideline-design` 배포본 조판
 

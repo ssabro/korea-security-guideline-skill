@@ -176,6 +176,20 @@ FIGURATIVE = [
     # 원고에 `풀 수 없게 해제할 수 없도록 설정하면` 이 남았다.
     (r"잠그면|잠근다", "해제를 제한하면"),
     (r"풀리|풀면|푼다", "해제되면"),
+    # 외부 검토가 예제 원고에서 짚은 일상어. 코퍼스 24종에서 모두 0회다.
+    # `넘기는` 은 '기한을 넘기는' 처럼 정상 용례가 많아 넣지 않았다.
+    (r"(?:그|이|새|최신|이전|다음|해당|같은)\s판(?![가-힣])", "버전"),
+    (r"한\s?벌", "집합"),
+    (r"손에\s?넣", "탈취한·확보한"),
+    (r"받아\s?내", "처리한다·대응한다"),
+    (r"가려내|가려낼", "식별한다"),
+    (r"맡긴다|맡기는|맡겨", "위임한다·처리한다"),
+    (r"넘긴다", "전달한다"),
+    (r"고친다|고쳐야", "수정한다·변경한다"),
+    (r"두는\s이유", "신설 목적"),
+    (r"풀네임", "영문 명칭"),
+    (r"광역\s?권한", "과도한 접근 권한"),
+    (r"읽는\s?법", "구성 체계"),
 ]
 RX_FIGURATIVE = [(re.compile(p), s) for p, s in FIGURATIVE]
 
@@ -226,6 +240,8 @@ PLACEHOLDER_ALWAYS = [
     (r"□□", "□□"),
     (r"작성\s*예정", "작성 예정"),
     (r"\[(?:TODO|확인|보완|추가)\]", "[확인]"),
+    # 확인하지 못한 출처를 지우지 않고 표시해 둔 자리 — refcheck.py 와 짝을 이룬다
+    (r"\[출처\s*(?:확인\s*필요|미확인)\]", "[출처 확인 필요]"),
 ]
 # ○○ · ×× · OOO · ____ 는 발행본도 쓴다 — 다만 **[예시] 와 양식 안에서만**
 # 이다(24종 중 ○○ 1종 4회, OOO 3종 23회, ____ 3종 58회. 모두 질의서·
@@ -1005,6 +1021,121 @@ def check_checklist(doc: Doc) -> None:
                     "점검되지 않으므로 이행 여부를 확인할 수 없습니다.")
 
 
+RX_LAST_WORD = re.compile(r"\s*\S+[.?]\s*$")
+
+
+def check_checklist_echo(doc: Doc) -> None:
+    """점검 문항이 본문 설명문을 의문문으로 바꾼 것뿐인 곳.
+
+    예제 원고의 체크리스트 39문항이 모두 `~한다.` 를 `~하는가?` 로 바꾼
+    것이었다. 외부 검토는 이것으로는 **무엇을 보고 충족을 판정하는지**
+    알 수 없다고 짚었다. 문항에는 확인 대상(설정값·동작·문서·절차)과 판정
+    근거가 있어야 한다. 마지막 어절만 다르고 앞이 같으면 같은 문장으로 본다.
+    """
+    desc: dict[str, str] = {}
+    for _, cells, cid, i in control_rows(doc):
+        if len(cells) >= 6:
+            for c in cells[i + 1:]:
+                if c.endswith("다."):
+                    desc[cid] = RX_LAST_WORD.sub("", c)
+                    break
+    if not desc:
+        return
+    echo, total = [], 0
+    for n, cells, cid, i in control_rows(doc):
+        q = next((c for c in cells[i + 1:] if c.endswith("?")), None)
+        if not q or cid not in desc:
+            continue
+        total += 1
+        if RX_LAST_WORD.sub("", q) == desc[cid]:
+            echo.append(n)
+    if total and len(echo) * 2 >= total:
+        doc.add_agg("CHECKLIST-ECHO", "warn", echo,
+                    f"점검 문항 {total}개 중 {len(echo)}개가 본문 설명문을 의문문으로 바꾼 것입니다",
+                    "점검자가 무엇을 보고 충족을 판정하는지 적으세요 — 확인 방법"
+                    "(설정값 확인·동작 시험·문서 확인·절차 확인), 기대 결과, 판정 기준. "
+                    "rules/03-control-ids.md 의 '통제항목 상세 명세'를 보세요.")
+
+
+def _body_ids(doc: Doc) -> list[str]:
+    """본문 통제항목 표(등급 칸이 붙어 셀이 6개 이상)의 ID, 나온 순서대로."""
+    out: list[str] = []
+    for _, cells, cid, _ in control_rows(doc):
+        if len(cells) >= 6 and cid not in out:
+            out.append(cid)
+    return out
+
+
+RX_SPEC_HEAD = re.compile(
+    r"^#{2,5}\s+([A-Z][A-Z0-9]{1,7}-[A-Z]{2}-M?\d{1,3}(?:\(\d{1,2}\))?)(?![\w(])")
+
+
+def check_spec(doc: Doc) -> None:
+    """통제항목 상세 명세의 누락과 판정 결과의 정의.
+
+    예제 원고의 독립 검토가 짚은 두 가지다. 상세 명세를 둔 문서에서 일부
+    통제의 명세가 빠지면 그 통제는 점검할 수 없다(SPEC-MISS). 판정 기준이
+    '충족' 조건만 적고 미충족·대안 충족·판정 보류를 정의하지 않으면, 대안을
+    승인한 통제를 어떻게 판정할지가 곳마다 달라진다(VERDICT-UNDEFINED) —
+    실제로 세 곳이 서로 달랐다.
+    """
+    heads: dict[str, int] = {}
+    for n, l in body_lines(doc):
+        m = RX_SPEC_HEAD.match(l)
+        if m and m.group(1).split("-")[0] not in ID_IGNORE_PREFIX:
+            heads.setdefault(m.group(1), n)
+    if len(heads) < 3:
+        return          # 상세 명세를 두지 않은 문서는 보지 않는다
+    body = _body_ids(doc)
+    miss = [c for c in body if c not in heads]
+    if miss:
+        doc.add_agg("SPEC-MISS", "warn", [min(heads.values())],
+                    f"상세 명세가 없는 통제항목이 있습니다 — {len(miss)}종 "
+                    f"({', '.join(miss[:SAMPLE_LIMIT])})",
+                    "통제마다 목적·이행 주체·검증 방법·판정 기준·증빙·예외를 적습니다"
+                    "(rules/03-control-ids.md). 명세가 없는 통제는 점검할 수 없습니다.")
+    text = "\n".join(l for _, l in body_lines(doc))
+    lacking = [w for w in ("미충족", "대안 충족", "보류") if w not in text]
+    if lacking:
+        doc.add_agg("VERDICT-UNDEFINED", "warn", [min(heads.values())],
+                    f"판정 결과가 정의되지 않았습니다 — 없는 말: {', '.join(lacking)}",
+                    "충족·미충족·대안 충족·판정 보류(·해당 없음)를 한 곳에서 정의하고, "
+                    "통제마다 그 정의를 따르세요. 대안을 승인한 통제를 어떻게 판정할지가 "
+                    "곳마다 달라지기 쉽습니다.")
+
+
+RX_STAGE_HEAD = re.compile(r"^#\s+.*단계별")
+
+
+def check_stage(doc: Doc) -> None:
+    """단계별 장이 모든 통제를 가리키는지.
+
+    축 B 문서에 붙이는 단계별 보안관리 장은 통제를 다시 쓰지 않고 단계마다
+    확인할 ID 만 가리킨다(rules/01-structure.md). 예제 원고는 40개 중 14개를
+    어느 단계에도 두지 않아, 그 통제를 언제 확인하는지 알 수 없었다.
+    """
+    zone, start = [], 0
+    inside = False
+    for n, l in body_lines(doc):
+        if head_level(l) == 1:
+            inside = bool(RX_STAGE_HEAD.match(l))
+            if inside and not start:
+                start = n
+            continue
+        if inside:
+            zone.append(l)
+    if not zone:
+        return
+    seen = {m.group(0) for l in zone for m in RX_ID_OK.finditer(l)}
+    miss = [c for c in _body_ids(doc) if c not in seen]
+    if miss:
+        doc.add_agg("STAGE-MISS", "warn", [start],
+                    f"단계별 장에서 가리키지 않은 통제항목이 있습니다 — {len(miss)}종 "
+                    f"({', '.join(miss[:SAMPLE_LIMIT])})",
+                    "모든 통제를 확인할 단계와 확인 주체를 정하세요. 일부러 뺐다면 그 사유를 "
+                    "장 안에 적습니다.")
+
+
 def check_figures(doc: Doc) -> None:
     """표는 많은데 그림이 없는 문서."""
     tb = len(RX_CAPTION_SQ.findall(doc.text)) + len(RX_CAPTION_AN.findall(doc.text))
@@ -1662,6 +1793,9 @@ CHECKS = {
     "CAPTION-SEQ": check_caption_seq,
     "PARTICLE-NUM": check_num_particle,
     "NAME-DRIFT": check_name_drift,
+    "CHECKLIST-ECHO": check_checklist_echo,
+    "SPEC-MISS": check_spec,
+    "STAGE-MISS": check_stage,
 }
 
 # 한 검사가 여러 코드를 낼 수 있으므로 --only 용 별칭을 둔다
@@ -1687,6 +1821,7 @@ ALIAS = {
     "HEADING-GAP": "HEADING-SEQ",
     "CHECKLIST-EXTRA": "CHECKLIST",
     "CHECKLIST-MISS": "CHECKLIST",
+    "VERDICT-UNDEFINED": "SPEC-MISS",
 }
 
 
