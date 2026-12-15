@@ -10,13 +10,14 @@
 
 ## korean-skills 위에 세워져 있습니다
 
-이 저장소는 [**korean-skills**](https://github.com/DaleSeo/korean-skills)(Dale Seo, MIT)를 기반으로 만들었습니다. 여섯 개 스킬 중 **둘은 korean-skills를 그대로 복사한 것이고, 하나는 korean-skills에서 파생**했습니다.
+이 저장소는 [**korean-skills**](https://github.com/DaleSeo/korean-skills)(Dale Seo, MIT)를 기반으로 만들었습니다. 일곱 개 스킬 중 **둘은 korean-skills를 그대로 복사한 것이고, 하나는 korean-skills에서 파생**했습니다.
 
 | 스킬 | 누가 만들었나 |
 |---|---|
 | `guideline-writer` | 이 저장소 |
 | `guideline-lint` | 이 저장소 |
 | `guideline-design` | 이 저장소 |
+| `korean-guideline-review` | 이 저장소 |
 | `govdoc-style` | **korean-skills `style-guide`에서 파생** (구조를 가져와 내용 교체) |
 | `grammar-checker` | **korean-skills 원본 그대로 복사** |
 | `humanizer` | **korean-skills 원본 그대로 복사** |
@@ -178,6 +179,12 @@ korean-skills `style-guide`에서 구조를 가져와 공문서 관례로 내용
 
 원본과 무엇이 달라졌는지는 [SKILL.md의 "원본과 달라진 점"](skills/govdoc-style/SKILL.md)에 있습니다.
 
+### `korean-guideline-review` 배포 전 전문 검토
+
+`guideline-lint`가 기계적으로 잡지 못하는 것을 판단으로 검토합니다 — 구어·비유 표현, 질문형·문장형 제목, 분야 전문용어(토픽·서브메시지·인증기관 등), 요구사항과 판정 기준의 명확성. 기본은 **검토 모드**로 원본을 고치지 않고 `review/korean-guideline-review.md`에 보고서를 씁니다. 수정을 요청하면 요구사항 ID·등급·수치·판정 기준을 보존하며 고칩니다.
+
+lint 결과를 근거로 쓰는 방법과 lint의 한계(앵커 링크, 2글자 도메인 ID)는 [SKILL.md 11절](skills/korean-guideline-review/SKILL.md)에 있습니다.
+
 ### `grammar-checker` · `humanizer`
 
 맞춤법·띄어쓰기·구두점 교정과 AI 문체 완화입니다. **수정 없이 복사했습니다.** 자세한 내용은 [grammar-checker/ORIGIN.md](skills/grammar-checker/ORIGIN.md), [humanizer/ORIGIN.md](skills/humanizer/ORIGIN.md)를 보세요.
@@ -238,6 +245,7 @@ python skills/guideline-lint/lint.py 원고.md
 | 이렇게 말하면 | 붙는 스킬 |
 |---|---|
 | 문체 일관성 검사해줘 | `govdoc-style` |
+| 배포 전에 문체·용어·제목을 검토해줘 | `korean-guideline-review` |
 | 맞춤법 봐줘 | `grammar-checker` |
 | AI가 쓴 티가 나는지 봐줘 | `humanizer` |
 
